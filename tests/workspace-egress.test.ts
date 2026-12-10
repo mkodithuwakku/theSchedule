@@ -18,6 +18,7 @@ test("real Postgres projection, conditional API reads, partial saves and backups
   t.after(() => db.close());
   await db.exec('CREATE TABLE "StoreWorkspaceState" ("storeId" text PRIMARY KEY, data jsonb, version int, "updatedAt" timestamptz DEFAULT now())');
   const state = createDefaultTestState("egress-run");
+  state.period.mallHoursOverrides = { "2026-09-25": { closed: true }, "2026-09-26": { openTime: "08:00", closeTime: "16:00" } };
   state.workspaceVersion = 5;
   state.dayProgression = { enabled: true, currentDate: "2026-11-18", cycleNumber: 3 };
   state.auditLog = Array.from({ length: 1000 }, (_, i) => ({ ...state.auditLog[0], id: `audit_${i}`, summary: `History ${i} ${"x".repeat(200)}` }));
@@ -80,6 +81,7 @@ test("real Postgres projection, conditional API reads, partial saves and backups
   const first = await get();
   assert.equal(first.status, 200);
   const compact = await first.json();
+  assert.deepEqual(compact.period.mallHoursOverrides, state.period.mallHoursOverrides);
   assert.equal(compact.auditLog.length, 6);
   assert.equal(compact.historyTotals.audit, 1000);
   assert.deepEqual(compact.scheduleHistory.map((h: { id: string }) => h.id), ["ongoing"]);
@@ -105,6 +107,7 @@ test("real Postgres projection, conditional API reads, partial saves and backups
   assert.equal(backupWrites, 1, "every successful save still refreshes its backup");
   const persisted = (await db.query<{ data: StoredTestState }>('SELECT data FROM "StoreWorkspaceState"')).rows[0].data;
   assert.equal(persisted.period.name, compact.period.name);
+  assert.deepEqual(persisted.period.mallHoursOverrides, state.period.mallHoursOverrides);
   assert.deepEqual(persisted.auditLog, state.auditLog);
   assert.deepEqual(persisted.notifications, state.notifications);
   assert.deepEqual(persisted.scheduleHistory, state.scheduleHistory);

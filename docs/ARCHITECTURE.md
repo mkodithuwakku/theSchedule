@@ -99,8 +99,10 @@ sequenceDiagram
 4. `Builder` creates shifts from active templates and assigns each available staff member at most once per day.
 5. Slots without an eligible employee remain unfilled, render as blocking errors, and require an eligible reassignment or manual-cover name.
 6. The manager reviews blocking errors, warnings, recipients, and projected hours.
-7. `/api/schedule/publish` independently rejects unfilled shifts, duplicate same-day employee assignments, availability conflicts, and invalid times before persisting or emailing.
+7. `/api/schedule/publish` independently rejects unfilled shifts, duplicate same-day employee assignments, availability conflicts, invalid times, closed-date shifts, and shifts outside per-date mall hours before persisting or emailing.
 8. Publication notifications use deterministic keys so retries do not create duplicate messages.
+
+`mall-hours.ts` resolves regular hours and per-date overrides, including `{ closed: true }` holidays. Draft closures remove only that date’s shifts; published work stays intact. `generateDefaultShifts` fits template positions and overlap to custom hours with a 15-minute preparation/closing allowance. Existing shifts keep their times and are flagged if outside revised bounds. Overrides travel with the period through publication and archival.
 
 Shift-template unavailability compares the saved start/end times with the candidate shift; overlapping hours alone do not block a different shift. Full-day entries block every shift that date, and custom ranges block any overlapping shift. These rules are shared by manual assignment, auto-complete, publication validation, coverage, and swaps.
 

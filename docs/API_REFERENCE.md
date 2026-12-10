@@ -100,7 +100,7 @@ Request shape:
 }
 ```
 
-The real payload contains the full current period and at least one full shift. The route rejects a period that differs from the current workspace, shifts belonging to another period, unfilled shifts, duplicate same-day assignments for one employee, assignments that conflict with submitted availability, and invalid time ranges. Manual-cover names count as filled shifts. On success it:
+The real payload contains the full current period, `uatRunId`, `workspaceVersion`, and full shifts. An empty shift list is allowed only when every date is explicitly marked closed. The route rejects a period that differs from the current workspace, shifts belonging to another period, unfilled shifts, duplicate same-day assignments for one employee, assignments that conflict with submitted availability, invalid time ranges, shifts on closed dates, and shifts outside the date’s mall hours (including a 15-minute opening/closing allowance). Date overrides must contain valid `openTime`/`closeTime` values or `{ "closed": true }` and belong to the period. Manual-cover names count as filled shifts. On success it:
 
 1. marks the period published;
 2. preserves original employee and time values for reporting;

@@ -327,3 +327,11 @@ Automated regression tests cover period-specific selection, the publication API,
 
 - Correct only the start/end times of a completed shift; verify final report/CSV hours change while original hours remain. Repeat with an employee change and with a historical period. Invalid/reversed times must not save.
 - Select the gray mall hours on one published date, save holiday hours, and verify another day is unchanged. Reload, check employee desktop/mobile calendars and image/PDF export, then restore regular hours. Employees must not see editing controls.
+
+
+## Builder holiday-hours regression
+
+- In an isolated December 16–31 draft, close December 25 using the mall-hours pencil and **Holiday / closed**. Its draft shifts and add action disappear, other dates stay unchanged, and no shift emails are sent. Reload and verify the closure remains.
+- Set December 26 to special hours. Existing shift times stay unchanged and invalid times block publish confirmation. Manual cover cannot bypass bounds. Edit/remove the invalid slots; newly added/generated shifts fit the new hours, with a 15-minute opening/closing allowance. Recheck custom-range availability against those actual shift times.
+- Verify a holiday needs no shifts, cannot receive moved shifts, and stays closed after auto-complete. Restore regular hours and add shifts explicitly; deleted assignments are not recreated.
+- Publish a valid draft and verify holiday labels and custom hours in employee desktop/mobile calendars and image/PDF exports. After rollover, verify overrides remain only in the historical period. Employees cannot edit them. An entirely closed period may be published without shifts.

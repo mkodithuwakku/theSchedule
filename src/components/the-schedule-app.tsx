@@ -27,7 +27,8 @@ import { signOut } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allWorkspaceShifts, assignWorkspaceShifts, publishedScheduleWindows, createNextSchedulePeriod } from "@/lib/schedule-progression";
 import { pendingCoverageForShift } from "@/lib/coverage-policy";
-import { mallHoursForDate, updatePublishedMallHours, validTimeRange } from "@/lib/schedule-hours";
+import { mallHoursForDate, updateMallHours, validTimeRange } from "@/lib/schedule-hours";
+import { isEntireScheduleClosed, regularMallHoursForDate, type MallHours } from "@/lib/mall-hours";
 import { correctWorkedShift } from "@/lib/worked-shift-correction";
 import type { AppAccess } from "@/lib/access-shared";
 import { actionNotificationEmail, ownerAlertEmail } from "@/lib/email-templates";
@@ -226,7 +227,7 @@ function buildCalendarWeeks(
     Array<{
       date: string;
       inPeriod: boolean;
-      mallHours: { openTime: string; closeTime: string };
+      mallHours: MallHours;
       customMallHours: boolean;
       shifts: Shift[];
     }>
@@ -399,7 +400,7 @@ function renderScheduleCanvas(title: string, calendarWeeks: ReturnType<typeof bu
       if (day.inPeriod) {
         context.fillStyle = "#667085";
         context.font = "600 11px Arial, sans-serif";
-        drawText(context, `${formatTime(day.mallHours.openTime)}-${formatTime(day.mallHours.closeTime)}`, x + 12, y + 40, cellWidth - 24);
+        drawText(context, day.mallHours.closed ? "Holiday / closed" : `${formatTime(day.mallHours.openTime)}-${formatTime(day.mallHours.closeTime)}`, x + 12, y + 40, cellWidth - 24);
       }
 
       day.shifts.slice(0, 4).forEach((shift, shiftIndex) => {
@@ -800,9 +801,10 @@ export function TheScheduleApp({
     shift.employeeId ? isEmployeeUnavailable(shift.employeeId, shift, availability) : false
   );
   const scheduleBlockingIssues = useMemo(
-    () => getScheduleBlockingIssues(shifts, availability, people),
-    [availability, people, shifts]
+    () => getScheduleBlockingIssues(shifts, availability, people, period),
+    [availability, people, shifts, period]
   );
+  const allDatesClosed = isEntireScheduleClosed(period);
   const blockingShiftIds = useMemo(
     () => new Set(scheduleBlockingIssues.map((issue) => issue.shiftId)),
     [scheduleBlockingIssues]
@@ -1624,7 +1626,7 @@ export function TheScheduleApp({
   function generateDraft() {
     const existingBlocks = shifts.length > 0 ? shifts : generateDefaultShifts(period);
     const generated = canAutoAssignSchedule
-      ? autoAssignDraftShifts(existingBlocks, schedulableEmployees, availability)
+      ? autoAssignDraftShifts(existingBlocks, schedulableEmployees, availability, Math.random, period)
       : existingBlocks;
     const unfilledCount = generated.filter((shift) => !isShiftFilled(shift)).length;
     setShifts(generated);
@@ -1638,7 +1640,7 @@ export function TheScheduleApp({
         `Draft generated: ${period.name}`,
         canAutoAssignSchedule
           ? unfilledCount > 0
-            ? `${generated.length - unfilledCount} shift slots were assigned. ${unfilledCount} could not be filled without assigning someone twice that day and require manual cover.`
+            ? `${generated.length - unfilledCount} shift slots are filled. Review the ${unfilledCount} remaining slots for mall hours, availability, and manual cover.`
             : `${generated.length} shift slots kept their times and were filled against availability without assigning anyone twice in one day.`
           : `${generated.length} shift slots are ready without names. Collect availability before auto-completing.`
       )
@@ -1649,7 +1651,7 @@ export function TheScheduleApp({
       period.id,
       canAutoAssignSchedule
         ? unfilledCount > 0
-          ? `Auto-completed valid assignments and left ${unfilledCount} shift slots for manual cover.`
+          ? `Auto-completed valid assignments and left ${unfilledCount} shift slots for hours or manual-cover review.`
           : "Auto-completed employee names without duplicate same-day assignments."
         : "Kept shift slots unassigned because accepted employees have not all submitted availability."
     );
@@ -1674,16 +1676,9 @@ export function TheScheduleApp({
   }
 
   function addShiftForDate(date: string) {
-    const template = shiftTemplates.find((item) => item.dayPattern === templatePatternForDate(date) && item.active);
-    const shift: Shift = {
-      id: `calendar_${date}_${Date.now()}`,
-      schedulePeriodId: period.id,
-      date,
-      startTime: template?.startTime ?? "12:00",
-      endTime: template?.endTime ?? "18:00",
-      originalStartTime: template?.startTime ?? "12:00",
-      originalEndTime: template?.endTime ?? "18:00"
-    };
+    const template = generateDefaultShifts(period).find((shift) => shift.date === date);
+    if (!template) return;
+    const shift: Shift = { ...template, id: `calendar_${date}_${crypto.randomUUID()}` };
 
     setShifts((current) => [...current, shift].sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`)));
     setSelectedShiftId(shift.id);
@@ -1703,6 +1698,11 @@ export function TheScheduleApp({
     }
 
     const timeOrDateChanged = updates.date !== undefined || updates.startTime !== undefined || updates.endTime !== undefined;
+    if (timeOrDateChanged && mallHoursForDate(period, nextDate).closed) {
+      window.alert("This date is Holiday / closed. Reopen it before adding or moving shifts here.");
+      return;
+    }
+
     if (
       timeOrDateChanged &&
       target.employeeId &&
@@ -1837,8 +1837,8 @@ export function TheScheduleApp({
   }
 
   function publishSchedule() {
-    if (shifts.length === 0) {
-      window.alert("Generate or add shifts before publishing.");
+    if (shifts.length === 0 && !allDatesClosed) {
+      window.alert("Generate or add shifts before publishing, or mark every date Holiday / closed.");
       return;
     }
 
@@ -2122,13 +2122,14 @@ export function TheScheduleApp({
     return swapBlockReason(requesterShift, targetShift);
   }
 
-  function savePublishedMallHours(date: string, hours: { openTime: string; closeTime: string } | null, periodId = viewedPublishedWindow?.period.id) {
+  function saveScheduleMallHours(date: string, hours: MallHours | null, periodId = viewedPublishedWindow?.period.id) {
     if (!isManager || mode !== "manager" || !periodId) return;
-    const updated = updatePublishedMallHours({ period, shifts, scheduleHistory, people, auditLog }, {
+    const updated = updateMallHours({ period, shifts, scheduleHistory, people, auditLog }, {
       periodId, date, hours, actorId: currentIdentity.id,
       now: new Date().toISOString(), auditId: `audit_mall_hours_${crypto.randomUUID()}`
     });
     setPeriod(updated.period);
+    setShifts(updated.shifts);
     setScheduleHistory(updated.scheduleHistory);
     setAuditLog(updated.auditLog);
   }
@@ -2897,8 +2898,8 @@ export function TheScheduleApp({
           {workedCorrectionMessage && <p role="status" className="mt-3 text-sm font-semibold">{workedCorrectionMessage}</p>}
         </div>
       )}
-      <MobileTeamSchedule people={people} calendarWeeks={publishedWeeks} activeEmployeeId={activeEmployee.id} period={viewedPublishedWindow.period} onSaveMallHours={isManager && mode === "manager" ? savePublishedMallHours : undefined} />
-      <ScheduleGrid title={viewedPublishedWindow.period.name} people={people} calendarWeeks={publishedWeeks} onSaveMallHours={isManager && mode === "manager" ? savePublishedMallHours : undefined} availability={availability} showAssignments className="hidden md:block" />
+      <MobileTeamSchedule people={people} calendarWeeks={publishedWeeks} activeEmployeeId={activeEmployee.id} period={viewedPublishedWindow.period} onSaveMallHours={isManager && mode === "manager" ? saveScheduleMallHours : undefined} />
+      <ScheduleGrid title={viewedPublishedWindow.period.name} people={people} calendarWeeks={publishedWeeks} onSaveMallHours={isManager && mode === "manager" ? saveScheduleMallHours : undefined} availability={availability} showAssignments className="hidden md:block" />
     </Section>
   ) : <div className="rounded-lg border border-line bg-white p-4">Your manager has not published a schedule yet.</div>;
 
@@ -3252,7 +3253,8 @@ export function TheScheduleApp({
               title={period.name}
               people={people}
               calendarWeeks={calendarWeeks}
-                onSaveMallHours={period.status === "published" ? (date, hours) => savePublishedMallHours(date, hours, period.id) : undefined}
+              onSaveMallHours={(date, hours) => saveScheduleMallHours(date, hours, period.id)}
+              draftMallHours={period.status === "draft"}
               availability={availability}
               showAssignments
             />
@@ -3468,7 +3470,7 @@ export function TheScheduleApp({
           <div className="grid gap-4">
             <div className="grid gap-3 md:grid-cols-4">
               <Metric label="Unassigned" value={String(unassignedShifts.length)} detail={`${shifts.length} total shifts`} tone={unassignedShifts.length ? "warn" : "good"} />
-              <Metric label="Assigned" value={String(shifts.length - unassignedShifts.length)} detail="Ready for publishing" />
+              <Metric label="Assigned" value={String(shifts.length - unassignedShifts.length)} detail="Filled shift slots" />
               <Metric
                 label="Availability"
                 value={`${schedulableSubmittedIds.size}/${schedulableEmployees.length}`}
@@ -3478,18 +3480,19 @@ export function TheScheduleApp({
               <Metric label="Selected" value={selectedShift ? shortDayLabel(selectedShift.date) : "-"} detail={selectedShift ? `${formatTime(selectedShift.startTime)}-${formatTime(selectedShift.endTime)}` : "Choose a shift"} />
             </div>
             <Section title="Publish Readiness" icon={<ShieldCheck size={18} />}>
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-6">
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
                 {[
-                  { label: "Shift blocks ready", done: shifts.length > 0, detail: `${shifts.length} shifts` },
+                  { label: "Shift blocks ready", done: shifts.length > 0 || allDatesClosed, detail: allDatesClosed ? "All dates closed" : `${shifts.length} shifts` },
                   { label: "Availability collected", done: missingAvailability.length === 0, detail: `${missingAvailability.length} missing` },
-                  { label: "All shifts assigned", done: unassignedShifts.length === 0 && shifts.length > 0, detail: `${unassignedShifts.length} unassigned` },
+                  { label: "All shifts assigned", done: unassignedShifts.length === 0 && (shifts.length > 0 || allDatesClosed), detail: `${unassignedShifts.length} unassigned` },
                   {
                     label: "One shift per person/day",
                     done: !scheduleBlockingIssues.some((issue) => issue.code === "duplicate_employee_day"),
                     detail: `${scheduleBlockingIssues.filter((issue) => issue.code === "duplicate_employee_day").length} duplicate assignments`
                   },
                   { label: "Invites accepted", done: assignedPendingInviteShifts.length === 0, detail: `${assignedPendingInviteShifts.length} pending` },
-                  { label: "No availability conflicts", done: assignedConflictShifts.length === 0, detail: `${assignedConflictShifts.length} conflicts` }
+                  { label: "No availability conflicts", done: assignedConflictShifts.length === 0, detail: `${assignedConflictShifts.length} conflicts` },
+                  { label: "Mall hours valid", done: !scheduleBlockingIssues.some((issue) => issue.code === "mall_hours_conflict"), detail: `${scheduleBlockingIssues.filter((issue) => issue.code === "mall_hours_conflict").length} conflicts` }
                 ].map((item) => (
                   <div key={item.label} className={cx("rounded-lg border p-3", item.done ? "border-approve/30 bg-approve/10" : "border-warn bg-warn/10")}>
                     <div className="flex items-center justify-between gap-2">
@@ -3508,7 +3511,7 @@ export function TheScheduleApp({
                     Resolve {scheduleBlockingIssues.length} blocking error{scheduleBlockingIssues.length === 1 ? "" : "s"} before publishing
                   </div>
                   <p className="mt-1 text-sm text-ink/70">
-                    Auto-complete will leave a slot empty instead of assigning an employee who is unavailable or already working that day. Select each highlighted slot and enter manual cover when no employee remains.
+                    Review highlighted shifts for valid mall hours and assignments. Auto-complete leaves slots empty when their times are outside mall hours or no eligible employee remains. Fix the times, choose an available employee, or enter manual cover as appropriate.
                   </p>
                   <div className="mt-3 grid gap-2">
                     {scheduleBlockingIssues.map((issue, index) => (
@@ -3643,7 +3646,8 @@ export function TheScheduleApp({
                 people={people}
                 title="Schedule Builder"
                 calendarWeeks={calendarWeeks}
-                onSaveMallHours={period.status === "published" ? (date, hours) => savePublishedMallHours(date, hours, period.id) : undefined}
+              onSaveMallHours={(date, hours) => saveScheduleMallHours(date, hours, period.id)}
+                draftMallHours={period.status === "draft"}
                 availability={availability}
                 hours={finalHours}
                 assignablePeople={schedulableEmployees}
@@ -5154,16 +5158,18 @@ function MobileShiftCards({
 
 type MallHoursEditorProps = {
   date: string;
-  hours: { openTime: string; closeTime: string };
+  hours: MallHours;
   custom: boolean;
-  onSave?: (date: string, hours: { openTime: string; closeTime: string } | null) => void;
+  draftSchedule?: boolean;
+  onSave?: (date: string, hours: MallHours | null) => void;
 };
 
-function MallHoursEditor({ date, hours, custom, onSave }: MallHoursEditorProps) {
+function MallHoursEditor({ date, hours, custom, draftSchedule, onSave }: MallHoursEditorProps) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(hours);
+  const [draft, setDraft] = useState(hours.closed ? regularMallHoursForDate(date) : hours);
+  const [closed, setClosed] = useState(!!hours.closed);
   const [error, setError] = useState("");
-  const label = `${formatTime(hours.openTime)}-${formatTime(hours.closeTime)}`;
+  const label = hours.closed ? "Holiday / closed" : `${formatTime(hours.openTime)}-${formatTime(hours.closeTime)}`;
   function save(value: MallHoursEditorProps["hours"] | null) {
     try {
       onSave?.(date, value);
@@ -5176,17 +5182,21 @@ function MallHoursEditor({ date, hours, custom, onSave }: MallHoursEditorProps) 
   if (!onSave) return <div className="mt-1 text-xs font-semibold text-ink/55">{label}</div>;
   return (
     <div className="mt-1 text-xs font-semibold text-ink/55">
-      <button type="button" className="text-left hover:text-mall hover:underline" aria-label={`Edit mall hours for ${date}`} aria-expanded={editing} onClick={() => { setDraft(hours); setError(""); setEditing(!editing); }}>
+      <button type="button" className="text-left hover:text-mall hover:underline" aria-label={`Edit mall hours for ${date}`} aria-expanded={editing} onClick={() => { setDraft(hours.closed ? regularMallHoursForDate(date) : hours); setClosed(!!hours.closed); setError(""); setEditing(!editing); }}>
         {label} <span aria-hidden="true">✎</span>
       </button>
       {editing && <div className="mt-2 grid gap-2 rounded-lg border border-line bg-paper p-2 text-ink">
         <div className="font-bold">Mall hours · {shortDayLabel(date)}</div>
-        <label>Opens<input aria-label={`Mall opening time for ${date}`} type="time" className={cx(inputBase, "mt-1 min-w-0")} value={draft.openTime} onChange={(event) => setDraft({ ...draft, openTime: event.target.value })} /></label>
-        <label>Closes<input aria-label={`Mall closing time for ${date}`} type="time" className={cx(inputBase, "mt-1 min-w-0")} value={draft.closeTime} onChange={(event) => setDraft({ ...draft, closeTime: event.target.value })} /></label>
-        <p>Applies only to this date. Shift times are edited separately.</p>
-        {!validTimeRange(draft.openTime, draft.closeTime) && <p role="alert">Closing time must be after opening time.</p>}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />Holiday / closed</label>
+        {!closed && <><label>Opens<input aria-label={`Mall opening time for ${date}`} type="time" className={cx(inputBase, "mt-1 min-w-0")} value={draft.openTime} onChange={(event) => setDraft({ ...draft, openTime: event.target.value })} /></label>
+        <label>Closes<input aria-label={`Mall closing time for ${date}`} type="time" className={cx(inputBase, "mt-1 min-w-0")} value={draft.closeTime} onChange={(event) => setDraft({ ...draft, closeTime: event.target.value })} /></label></>}
+        <p>{draftSchedule
+          ? closed ? "Saving removes this date’s draft shifts. No shifts are required to publish this holiday."
+            : "Applies only to this date. New shifts fit these hours. Review existing shifts; times outside these hours block publishing."
+          : "Applies only to this date. Shift times are edited separately."}</p>
+        {!closed && !validTimeRange(draft.openTime, draft.closeTime) && <p role="alert">Closing time must be after opening time.</p>}
         {error && <p role="alert">{error}</p>}
-        <Button disabled={!validTimeRange(draft.openTime, draft.closeTime)} onClick={() => save(draft)}>Save mall hours</Button>
+        <Button disabled={!closed && !validTimeRange(draft.openTime, draft.closeTime)} onClick={() => save(closed ? { closed: true } : draft)}>Save mall hours</Button>
         {custom && <Button variant="secondary" onClick={() => save(null)}>Use regular hours</Button>}
         <Button variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>
       </div>}
@@ -5219,7 +5229,7 @@ function MobileTeamSchedule({
               <div className="flex items-center justify-between gap-3 border-b border-line bg-paper px-4 py-3">
                 <div>
                   <div className="font-black">{getDayName(day.date)}</div>
-                  <MallHoursEditor key={`${day.date}-${day.mallHours.openTime}-${day.mallHours.closeTime}-${day.customMallHours}`} date={day.date} hours={day.mallHours} custom={day.customMallHours} onSave={onSaveMallHours} />
+                  <MallHoursEditor key={`${day.date}-${day.mallHours.openTime}-${day.mallHours.closeTime}-${day.mallHours.closed}-${day.customMallHours}`} date={day.date} hours={day.mallHours} custom={day.customMallHours} onSave={onSaveMallHours} />
                 </div>
                 <Badge>{day.shifts.length} shift{day.shifts.length === 1 ? "" : "s"}</Badge>
               </div>
@@ -5265,6 +5275,7 @@ function ScheduleGrid({
   onUpdateShift,
   onAddShiftForDate,
   onSaveMallHours,
+  draftMallHours = false,
   selectedShift,
   selectedShiftId,
   blockingShiftIds = new Set<string>(),
@@ -5284,6 +5295,7 @@ function ScheduleGrid({
   onUpdateShift?: (shiftId: string, updates: Partial<Pick<Shift, "date" | "startTime" | "endTime" | "employeeId" | "externalAssigneeName">>) => void;
   onAddShiftForDate?: (date: string) => void;
   onSaveMallHours?: MallHoursEditorProps["onSave"];
+  draftMallHours?: boolean;
   selectedShift?: Shift | null;
   selectedShiftId?: string | null;
   blockingShiftIds?: Set<string>;
@@ -5293,7 +5305,7 @@ function ScheduleGrid({
 }) {
   const weekDayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const activePeople = (assignablePeople ?? people).filter((employee) => employee.active);
-  const calendarDates = calendarWeeks.flatMap((week) => week).filter((day) => day.inPeriod).map((day) => day.date);
+  const calendarDates = calendarWeeks.flatMap((week) => week).filter((day) => day.inPeriod && !day.mallHours.closed).map((day) => day.date);
   const exportRef = useRef<HTMLElement | null>(null);
   const [externalName, setExternalName] = useState("");
 
@@ -5459,7 +5471,7 @@ function ScheduleGrid({
                           <div className={cx("text-sm font-black leading-tight", !inPeriod && "text-ink/35")}>
                             {shortDayLabel(date)}
                           </div>
-                          {inPeriod ? <MallHoursEditor key={`${date}-${mallHours.openTime}-${mallHours.closeTime}-${customMallHours}`} date={date} hours={mallHours} custom={customMallHours} onSave={onSaveMallHours} /> : <div className="mt-1 text-xs text-ink/30">{weekdayLong(date)}</div>}
+                          {inPeriod ? <MallHoursEditor key={`${date}-${mallHours.openTime}-${mallHours.closeTime}-${mallHours.closed}-${customMallHours}`} date={date} hours={mallHours} custom={customMallHours} draftSchedule={draftMallHours} onSave={onSaveMallHours} /> : <div className="mt-1 text-xs text-ink/30">{weekdayLong(date)}</div>}
                         </div>
                         {inPeriod && shifts.length > 0 && <Badge>{showOnlyUnassigned ? `${visibleShifts.length}/${shifts.length}` : shifts.length}</Badge>}
                       </div>
@@ -5468,7 +5480,7 @@ function ScheduleGrid({
                         {!inPeriod && <div className="h-16" />}
                         {inPeriod && visibleShifts.length === 0 && (
                           <div className="rounded-md border border-dashed border-line bg-paper/70 p-2 text-xs font-semibold text-ink/45">
-                            {shifts.length === 0 ? "No shifts" : "No unassigned shifts"}
+                            {mallHours.closed ? "Holiday — no shifts required" : shifts.length === 0 ? "No shifts" : "No unassigned shifts"}
                           </div>
                         )}
                         {inPeriod &&
@@ -5519,7 +5531,7 @@ function ScheduleGrid({
                                   hasBlockingError ? (
                                     <div className="mt-1 flex items-center gap-1 text-xs font-black text-warn">
                                       <AlertTriangle size={13} />
-                                      {isShiftFilled(shift) ? "Error — edit this assignment" : "Error — manual cover required"}
+                                      {isShiftFilled(shift) ? "Error — review this shift" : "Error — review shift / cover required"}
                                     </div>
                                   ) : assignedUnavailable ? (
                                     <div className="mt-1 flex items-center gap-1 text-xs font-semibold text-warn">
@@ -5532,7 +5544,7 @@ function ScheduleGrid({
                             );
                           })}
                       </div>
-                      {inPeriod && onAddShiftForDate && (
+                      {inPeriod && !mallHours.closed && onAddShiftForDate && (
                         <button
                           className="mt-2 flex h-8 items-center justify-center gap-1 rounded-md border border-dashed border-line text-xs font-black text-ink/60 transition hover:border-mall hover:bg-mall/10 hover:text-mall"
                           onClick={() => onAddShiftForDate(date)}

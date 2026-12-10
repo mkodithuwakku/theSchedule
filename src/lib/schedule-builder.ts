@@ -1,11 +1,13 @@
-import type { AvailabilitySubmission, Employee, Shift } from "@/lib/demo-data";
-import { isEmployeeUnavailable, shiftDurationHours, toMinutes } from "@/lib/demo-data";
+import type { AvailabilitySubmission, Employee, SchedulePeriod, Shift } from "@/lib/demo-data";
+import { isEmployeeUnavailable, shiftDurationHours } from "@/lib/demo-data";
+import { shiftMallHoursError, validTimeRange } from "@/lib/mall-hours";
 
 export type ScheduleBlockingIssueCode =
   | "unfilled_shift"
   | "duplicate_employee_day"
   | "availability_conflict"
   | "inactive_employee"
+  | "mall_hours_conflict"
   | "invalid_time_range";
 
 export type ScheduleBlockingIssue = {
@@ -36,7 +38,8 @@ export function autoAssignDraftShifts(
   generated: Shift[],
   people: Employee[],
   availability: AvailabilitySubmission[],
-  random = Math.random
+  random = Math.random,
+  period?: SchedulePeriod
 ) {
   const totals = new Map(people.map((employee) => [employee.id, { shifts: 0, hours: 0 }]));
   const assignedDates = new Set<string>();
@@ -53,6 +56,7 @@ export function autoAssignDraftShifts(
 
   return generated.map((shift) => {
     if (isShiftFilled(shift)) return shift;
+    if (period && shiftMallHoursError(period, shift)) return shift;
 
     const candidates = people
       .filter(
@@ -92,13 +96,18 @@ export function autoAssignDraftShifts(
 export function getScheduleBlockingIssues(
   shifts: Shift[],
   availability: AvailabilitySubmission[],
-  people: Employee[] = []
+  people: Employee[] = [],
+  period?: SchedulePeriod
 ) {
   const issues: ScheduleBlockingIssue[] = [];
   const personNameById = new Map(people.map((person) => [person.id, person.name]));
   const employeeDateAssignments = new Map<string, Shift[]>();
 
   shifts.forEach((shift) => {
+    const mallHoursError = period ? shiftMallHoursError(period, shift) : null;
+    if (mallHoursError) {
+      issues.push({ code: "mall_hours_conflict", shiftId: shift.id, message: mallHoursError });
+    }
     if (!isShiftFilled(shift)) {
       issues.push({
         code: "unfilled_shift",
@@ -107,7 +116,7 @@ export function getScheduleBlockingIssues(
       });
     }
 
-    if (toMinutes(shift.endTime) <= toMinutes(shift.startTime)) {
+    if (!validTimeRange(shift.startTime, shift.endTime)) {
       issues.push({
         code: "invalid_time_range",
         shiftId: shift.id,

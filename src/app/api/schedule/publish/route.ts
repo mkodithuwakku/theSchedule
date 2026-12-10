@@ -5,6 +5,7 @@ import { getCurrentAccess, normalizeEmail } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
 import { sendPublishedScheduleNotifications } from "@/lib/schedule-notifications";
 import { getScheduleBlockingIssues } from "@/lib/schedule-builder";
+import { isEntireScheduleClosed, validateMallHoursOverrides } from "@/lib/mall-hours";
 import { assertWorkspaceRevision, WorkspaceConflictError, StaleUatRunError, updateWorkspaceState, readWorkspaceState, writeWorkspaceState } from "@/lib/workspace-state";
 
 type PublishRequest = {
@@ -22,8 +23,8 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json()) as PublishRequest;
-  if (!body.period || !Array.isArray(body.shifts) || body.shifts.length === 0) {
-    return NextResponse.json({ error: "A schedule period and at least one shift are required." }, { status: 400 });
+  if (!body.period || !Array.isArray(body.shifts)) {
+    return NextResponse.json({ error: "A schedule period and shifts are required." }, { status: 400 });
   }
 
   const existing = await readWorkspaceState(access.storeId);
@@ -39,11 +40,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Every shift must belong to the active schedule period." }, { status: 400 });
   }
 
-  const blockingIssues = getScheduleBlockingIssues(body.shifts, existing.availability, existing.people);
+  try {
+    validateMallHoursOverrides(body.period);
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 400 });
+  }
+  if (body.shifts.length === 0 && !isEntireScheduleClosed(body.period)) {
+    return NextResponse.json({ error: "Add shifts or mark every date Holiday / closed before publishing an empty schedule." }, { status: 400 });
+  }
+  const blockingIssues = getScheduleBlockingIssues(body.shifts, existing.availability, existing.people, body.period);
   if (blockingIssues.length > 0) {
     return NextResponse.json(
       {
-        error: `The schedule has ${blockingIssues.length} blocking error${blockingIssues.length === 1 ? "" : "s"}. Resolve every unfilled, duplicate, unavailable, inactive-employee, or invalid shift before publishing.`,
+        error: `The schedule has ${blockingIssues.length} blocking error${blockingIssues.length === 1 ? "" : "s"}. Resolve every unfilled, duplicate, unavailable, inactive-employee, invalid, or mall-hours-conflicting shift before publishing.`,
         issues: blockingIssues
       },
       { status: 400 }

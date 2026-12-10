@@ -180,6 +180,16 @@ The dashboard and navigation badge should also show missing submissions. If the 
 
 Auto-complete uses store templates and availability rules. It assigns each employee at most once per calendar day. If no eligible employee remains, the shift stays unfilled and appears as a blocking schedule error for manual cover.
 
+### Set holiday closures and special mall hours
+
+1. In `Builder`, select the pencil beside the mall hours below a calendar date.
+2. For Christmas or another closure, select `Holiday / closed` and then `Save mall hours`. This removes that date’s draft shifts; the closed day needs no shifts for publication.
+3. For Boxing Day or another special opening, enter the opening and closing times and save.
+4. Review existing shifts. Their times stay unchanged, and any shift outside the new hours blocks publication. Edit or remove those shifts as needed.
+5. Wait for `Saved`. The override applies only to that date and remains after refresh, publication, and archival.
+
+Newly generated or added shifts fit the date’s hours, including the usual 15 minutes before opening and after closing. Generation preserves the templates’ relative opening/mid/closing positions and overlaps, so special hours can change shift lengths. Auto-complete checks the resulting shift times against availability. Closed days have no add-shift action and cannot receive moved shifts. **Use regular hours** removes the override; reopening does not recreate deleted shifts, so add shifts as needed. Draft hour changes send no employee emails.
+
 ### Assign or reassign a shift
 
 1. Select a shift card in the calendar.
@@ -218,7 +228,7 @@ Assigning, reassigning, unassigning, deleting, or changing shifts in a draft doe
 
 1. In `Builder`, select `Publish`.
 2. Read the full confirmation screen.
-3. Review every blocking error and warning. Final publication stays disabled until every unfilled, duplicate same-day, availability-conflict, or invalid-time error is resolved.
+3. Review every blocking error and warning. Final publication stays disabled until every unfilled, duplicate same-day, availability-conflict, invalid-time, or mall-hours error is resolved.
 4. Confirm the notification recipient list includes every active staff member.
 5. Review the per-employee hours snapshot.
 6. If anything is wrong, cancel, correct the draft, and reopen the review.

@@ -1,3 +1,6 @@
+import { fitShiftToMallHours, type MallHours } from "@/lib/mall-hours";
+export { storeHours } from "@/lib/mall-hours";
+
 export type Role = "employee" | "manager";
 export type ScheduleStatus = "draft" | "published" | "archived";
 export type UnavailableType = "full_day" | "shift_template" | "custom_time_range";
@@ -46,7 +49,7 @@ export type SchedulePeriod = {
   availabilityDeadlineAt: string;
   status: ScheduleStatus;
   publishedAt?: string;
-  mallHoursOverrides?: Record<string, { openTime: string; closeTime: string }>;
+  mallHoursOverrides?: Record<string, MallHours>;
 };
 
 export type Unavailability = {
@@ -163,16 +166,6 @@ export const employees: Employee[] = [
     role: "employee",
     active: true
   }
-];
-
-export const storeHours: StoreHours[] = [
-  { dayOfWeek: 1, day: "Monday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 2, day: "Tuesday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 3, day: "Wednesday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 4, day: "Thursday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 5, day: "Friday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 6, day: "Saturday", openTime: "10:00", closeTime: "21:00", label: "Mall hours", active: true },
-  { dayOfWeek: 0, day: "Sunday", openTime: "11:00", closeTime: "18:00", label: "Sunday hours", active: true }
 ];
 
 export const shiftTemplates: ShiftTemplate[] = [
@@ -419,17 +412,20 @@ export function generateDefaultShifts(period: SchedulePeriod) {
     const pattern = templatePatternForDate(date);
     const templates = shiftTemplates.filter((template) => template.dayPattern === pattern && template.active);
 
-    return templates.map((template, templateIndex) => ({
-      id: `generated_${date}_${template.id}_${dayIndex}_${templateIndex}`,
-      schedulePeriodId: period.id,
-      date,
-      startTime: template.startTime,
-      endTime: template.endTime,
-      employeeId: undefined,
-      originalEmployeeId: undefined,
-      originalStartTime: template.startTime,
-      originalEndTime: template.endTime
-    }));
+    return templates.flatMap((template, templateIndex) => {
+      const times = fitShiftToMallHours(period, date, template);
+      if (!times) return [];
+      return [{
+        id: `generated_${date}_${template.id}_${dayIndex}_${templateIndex}`,
+        schedulePeriodId: period.id,
+        date,
+        ...times,
+        employeeId: undefined,
+        originalEmployeeId: undefined,
+        originalStartTime: times.startTime,
+        originalEndTime: times.endTime
+      }];
+    });
   });
 }
 
