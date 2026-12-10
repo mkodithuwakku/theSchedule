@@ -181,6 +181,20 @@ Never paste the connection URL into a terminal command that will be saved in she
 
 Documentation-only changes still trigger a deployment when pushed, but they do not change runtime behavior. A full four-account UAT rerun can be scoped according to the risk of the code change.
 
+## Promote an active store member to manager
+
+Manager access is stored in `StoreMembership`; keep `User.role` and the workspace roster consistent with it. Use the database-authenticated administrative script for an explicitly authorized promotion:
+
+```bash
+node --env-file=.env --import tsx scripts/promote-store-manager.ts --store STORE_ID --email MEMBER_EMAIL --actor MANAGER_EMAIL
+```
+
+The default is a read-only dry run. Verify the intended account, store, current roles and workspace version. Apply the same command with `--apply --expected-version N` using the inspected version. A concurrent edit aborts the transaction; inspect again before retrying.
+
+The script requires an active target account/membership/profile and an active manager actor for the same store. It makes a protected pre-change workspace backup, changes the three role fields, increments the workspace version, and records workspace and relational audit entries in one serializable transaction. It preserves shifts, availability, identities, invitations and unrelated data. Repeating an already-completed promotion is a no-op. It does not add an account-specific privilege rule to application code or change the default-manager reset roster.
+
+The member should reload the app to receive manager navigation. Server-side permission checks read the current membership role on each request.
+
 ## Daily operation
 
 ### Manager start-of-day check
