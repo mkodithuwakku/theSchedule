@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  ChevronDown,
   ClipboardList,
   Clock,
   Download,
@@ -70,7 +71,8 @@ import {
   autoAssignDraftShifts,
   getScheduleBlockingIssues,
   isEmployeeAssignedOnDate,
-  isShiftFilled
+  isShiftFilled,
+  type ScheduleBlockingIssue
 } from "@/lib/schedule-builder";
 import {
   DEFAULT_UAT_RUN_ID,
@@ -528,6 +530,48 @@ function Section({
       </div>
       <div className="p-4">{children}</div>
     </section>
+  );
+}
+
+function ScheduleErrors({ issues, onSelectShift }: {
+  issues: ScheduleBlockingIssue[];
+  onSelectShift: (shiftId: string) => void;
+}) {
+  const collapsible = issues.length > 3;
+  const Container = collapsible ? "details" : "div";
+  const Heading = collapsible ? "summary" : "div";
+
+  return (
+    <Section title="Schedule Errors" icon={<AlertTriangle size={18} />}>
+      <Container className="group rounded-lg border border-warn bg-warn/10 p-4">
+        <Heading className={cx("flex flex-wrap items-center justify-between gap-2 font-black text-warn", collapsible && "cursor-pointer list-none rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-mall [&::-webkit-details-marker]:hidden")}>
+          <span>Resolve {issues.length} blocking error{issues.length === 1 ? "" : "s"} before publishing</span>
+          {collapsible && (
+            <span className="flex items-center gap-2 text-sm">
+              <span className="group-open:hidden">Show errors</span>
+              <span className="hidden group-open:inline">Hide errors</span>
+              <ChevronDown size={18} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+            </span>
+          )}
+        </Heading>
+        <p className="mt-1 text-sm text-ink/70">
+          Review highlighted shifts for valid mall hours and assignments. Auto-complete leaves slots empty when their times are outside mall hours or no eligible employee remains. Fix the times, choose an available employee, or enter manual cover as appropriate.
+        </p>
+        <div className={cx("mt-3 grid gap-2", collapsible && "max-h-80 overflow-y-auto pr-1")}>
+          {issues.map((issue, index) => (
+            <button
+              className="rounded-md border border-warn/40 bg-white p-3 text-left text-sm font-semibold text-ink transition hover:border-warn"
+              key={`${issue.code}:${issue.shiftId}:${index}`}
+              onClick={() => onSelectShift(issue.shiftId)}
+              type="button"
+            >
+              <span className="mr-2 font-black text-warn">Error</span>
+              {issue.message}
+            </button>
+          ))}
+        </div>
+      </Container>
+    </Section>
   );
 }
 
@@ -3505,29 +3549,7 @@ export function TheScheduleApp({
               </div>
             </Section>
             {scheduleBlockingIssues.length > 0 && (
-              <Section title="Schedule Errors" icon={<AlertTriangle size={18} />}>
-                <div className="rounded-lg border border-warn bg-warn/10 p-4">
-                  <div className="font-black text-warn">
-                    Resolve {scheduleBlockingIssues.length} blocking error{scheduleBlockingIssues.length === 1 ? "" : "s"} before publishing
-                  </div>
-                  <p className="mt-1 text-sm text-ink/70">
-                    Review highlighted shifts for valid mall hours and assignments. Auto-complete leaves slots empty when their times are outside mall hours or no eligible employee remains. Fix the times, choose an available employee, or enter manual cover as appropriate.
-                  </p>
-                  <div className="mt-3 grid gap-2">
-                    {scheduleBlockingIssues.map((issue, index) => (
-                      <button
-                        className="rounded-md border border-warn/40 bg-white p-3 text-left text-sm font-semibold text-ink transition hover:border-warn"
-                        key={`${issue.code}:${issue.shiftId}:${index}`}
-                        onClick={() => setSelectedShiftId(issue.shiftId)}
-                        type="button"
-                      >
-                        <span className="mr-2 font-black text-warn">Error</span>
-                        {issue.message}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </Section>
+              <ScheduleErrors issues={scheduleBlockingIssues} onSelectShift={setSelectedShiftId} />
             )}
             {showPublishReview && (
               <Section

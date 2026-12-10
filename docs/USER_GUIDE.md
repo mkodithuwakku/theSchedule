@@ -219,6 +219,8 @@ Assigning, reassigning, unassigning, deleting, or changing shifts in a draft doe
 
 ### Find unfinished work
 
+The `Schedule Errors` panel shows up to three errors in full. With more than three, it starts collapsed with the total count; select **Show errors** to expand the scrollable list and **Hide errors** to collapse it. Select an error to edit its shift. Once three or fewer remain, all remaining errors are shown automatically. Publication still requires every blocking error to be resolved.
+
 1. Select the `Unassigned` filter.
 2. Resolve every visible unassigned shift by choosing an eligible employee or entering `Manual cover`.
 3. Turn the filter off.
