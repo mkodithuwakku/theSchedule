@@ -8,11 +8,18 @@
   --color-paper: 246 248 252;
   --color-line: 215 222 232;
   --color-mall: 15 98 163;
+  --color-brand: 15 98 163;
   --color-shift: 76 89 112;
   --color-approve: 21 128 86;
+  --color-approve-fill: 21 128 86;
   --color-warn: 177 79 16;
+  --color-warn-fill: 177 79 16;
+  --color-danger: 220 38 38;
   --surface-strong: 255 255 255;
   --brand-shell: 7 12 20;
+  --hero-start: 15 98 163;
+  --hero-end: 15 98 163;
+  --hero-border: 15 98 163;
   --shadow-panel: 0 1px 0 rgba(20, 24, 34, 0.06), 0 12px 30px rgba(24, 39, 75, 0.08);
   background: rgb(var(--color-paper));
   color: rgb(var(--color-ink));
@@ -20,16 +27,28 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-ink: 235 238 231;
-  --color-paper: 18 18 16;
-  --color-line: 62 66 59;
-  --color-mall: 86 199 184;
-  --color-shift: 173 181 164;
-  --color-approve: 109 215 141;
-  --color-warn: 245 171 69;
-  --surface-strong: 31 32 28;
-  --brand-shell: 4 5 4;
-  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.04), 0 20px 46px rgba(0, 0, 0, 0.38);
+  --color-ink: 226 232 240;
+  --color-paper: 12 18 27;
+  --color-line: 45 59 77;
+  --color-mall: 143 178 208;
+  --color-brand: 41 83 118;
+  --color-shift: 164 178 196;
+  --color-approve: 127 178 150;
+  --color-approve-fill: 49 91 72;
+  --color-warn: 208 169 116;
+  --color-warn-fill: 125 91 46;
+  --color-danger: 224 150 150;
+  --surface-strong: 21 30 42;
+  --brand-shell: 8 13 20;
+  --hero-start: 24 45 65;
+  --hero-end: 20 31 45;
+  --hero-border: 53 77 101;
+  --shadow-panel: 0 1px 0 rgba(170, 190, 210, 0.03), 0 12px 30px rgba(0, 0, 0, 0.18);
+}
+
+.employee-hero {
+  background: linear-gradient(135deg, rgb(var(--hero-start)), rgb(var(--hero-end)));
+  border: 1px solid rgb(var(--hero-border));
 }
 
 * {

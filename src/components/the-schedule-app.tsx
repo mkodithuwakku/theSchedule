@@ -30,6 +30,7 @@ import { allWorkspaceShifts, assignWorkspaceShifts, publishedScheduleWindows, cr
 import { pendingCoverageForShift } from "@/lib/coverage-policy";
 import { mallHoursForDate, updateMallHours, validTimeRange } from "@/lib/schedule-hours";
 import { isEntireScheduleClosed, regularMallHoursForDate, type MallHours } from "@/lib/mall-hours";
+import { scheduleLocalMinute, shiftTimeStatus } from "@/lib/shift-timing";
 import { correctWorkedShift } from "@/lib/worked-shift-correction";
 import type { AppAccess } from "@/lib/access-shared";
 import { actionNotificationEmail, ownerAlertEmail } from "@/lib/email-templates";
@@ -456,7 +457,7 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
         tone === "neutral" && "border-line bg-white text-ink",
         tone === "good" && "border-approve/30 bg-approve/10 text-approve",
         tone === "warn" && "border-warn/35 bg-warn/10 text-warn",
-        tone === "danger" && "border-red-500/40 bg-red-500/10 text-red-600"
+        tone === "danger" && "border-red-500/40 bg-red-500/10 text-danger"
       )}
     >
       {children}
@@ -476,7 +477,7 @@ function Button({
     <button
       className={cx(
         buttonBase,
-        variant === "primary" && "border-mall bg-mall text-white hover:bg-mall/90",
+        variant === "primary" && "border-brand bg-brand text-white hover:bg-brand/90",
         variant === "secondary" && "border-line bg-white text-ink hover:bg-paper",
         variant === "danger" && "border-red-600 bg-red-600 text-white hover:bg-red-700",
         variant === "ghost" && "border-transparent bg-transparent text-ink hover:bg-paper",
@@ -804,6 +805,7 @@ export function TheScheduleApp({
     : isDevelopmentTestMode
       ? dateToIso(new Date(TEST_TODAY))
       : dateInTimeZone(clockNow, store.timezone);
+  const shiftLocalMinute = scheduleLocalMinute(clockNow, store.timezone, todayIso);
   const publishedWindows = publishedScheduleWindows({ period, shifts, scheduleHistory });
   const publishedShifts = publishedWindows.filter((window) => window.period.endDate >= todayIso).flatMap((window) => window.shifts);
   const allShifts = allWorkspaceShifts({ shifts, scheduleHistory });
@@ -823,6 +825,7 @@ export function TheScheduleApp({
   const myShifts = publishedShifts
     .filter((shift) => shift.employeeId === activeEmployee.id)
     .sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`));
+  const upcomingShifts = myShifts.filter((shift) => shiftTimeStatus(shift, shiftLocalMinute) === "upcoming");
   const openCoverage = coverage.filter((request) => request.status === "open" || request.status === "offered");
   const pendingManagerRequests =
     coverage.filter((request) => request.status === "offered").length +
@@ -2997,7 +3000,7 @@ export function TheScheduleApp({
             {isManager && (
               <div className="inline-flex rounded-lg border border-line bg-white p-1">
                 <button
-                  className={cx("h-8 rounded-md px-3 text-sm font-semibold", mode === "manager" && "bg-mall text-white")}
+                  className={cx("h-8 rounded-md px-3 text-sm font-semibold", mode === "manager" && "bg-brand text-white")}
                   onClick={() => {
                     setMode("manager");
                     setActiveTab("dashboard");
@@ -3006,7 +3009,7 @@ export function TheScheduleApp({
                   Manager
                 </button>
                 <button
-                  className={cx("h-8 rounded-md px-3 text-sm font-semibold", mode === "employee" && "bg-mall text-white")}
+                  className={cx("h-8 rounded-md px-3 text-sm font-semibold", mode === "employee" && "bg-brand text-white")}
                   onClick={() => {
                     setMode("employee");
                     setActiveTab("dashboard");
@@ -3049,7 +3052,7 @@ export function TheScheduleApp({
               key={tab.id}
               className={cx(
                 "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-semibold",
-                activeTab === tab.id ? "border-mall bg-mall text-white" : "border-line bg-white text-ink hover:bg-paper",
+                activeTab === tab.id ? "border-brand bg-brand text-white" : "border-line bg-white text-ink hover:bg-paper",
                 mode === "employee" && tab.id === "submit" && activeEmployeeNeedsAvailability && activeTab !== tab.id && "border-warn bg-warn/10 text-warn",
                 tab.id === "requests" &&
                   (mode === "manager" ? pendingManagerRequests > 0 : activeEmployeeRequestCount > 0) &&
@@ -3153,7 +3156,7 @@ export function TheScheduleApp({
               period={period}
               inviteAccepted={activeInviteAccepted}
               needsAvailability={activeEmployeeNeedsAvailability}
-              shifts={myShifts}
+              shifts={upcomingShifts}
               coverageRequests={coverage}
               onOpenAvailability={() => setActiveTab("submit")}
               onOpenShifts={() => setActiveTab("my-shifts")}
@@ -3256,7 +3259,7 @@ export function TheScheduleApp({
               </div>
             </Section>
             <Section title="My Upcoming Shifts" icon={<Clock size={18} />}>
-              <ShiftList shifts={myShifts} coverageRequests={coverage} onRequestCoverage={requestCoverage} />
+              <ShiftList shifts={upcomingShifts} localMinute={shiftLocalMinute} emptyMessage="No upcoming shifts." coverageRequests={coverage} onRequestCoverage={requestCoverage} />
             </Section>
           </div>
           </>
@@ -3709,9 +3712,9 @@ export function TheScheduleApp({
 
         {activeTab === "my-shifts" && mode === "employee" && (
           <>
-            <MobileEmployeeShifts shifts={myShifts} coverageRequests={coverage} onRequestCoverage={requestCoverage} />
+            <MobileEmployeeShifts localMinute={shiftLocalMinute} shifts={myShifts} coverageRequests={coverage} onRequestCoverage={requestCoverage} />
             <Section title="My Shifts" icon={<Clock size={18} />} className="hidden md:block">
-              <ShiftList shifts={myShifts} coverageRequests={coverage} onRequestCoverage={requestCoverage} />
+              <ShiftList localMinute={shiftLocalMinute} shifts={myShifts} coverageRequests={coverage} onRequestCoverage={requestCoverage} />
             </Section>
           </>
         )}
@@ -4869,7 +4872,7 @@ export function TheScheduleApp({
                 key={tab.id}
                 className={cx(
                   "relative grid min-h-14 place-items-center rounded-md px-1 text-[11px] font-bold leading-tight",
-                  activeTab === tab.id ? "bg-mall text-white" : "bg-paper text-ink",
+                  activeTab === tab.id ? "bg-brand text-white" : "bg-paper text-ink",
                   tab.id === "submit" && activeEmployeeNeedsAvailability && activeTab !== tab.id && "text-warn",
                   tab.id === "requests" && activeEmployeeRequestCount > 0 && activeTab !== tab.id && "text-warn"
                 )}
@@ -4923,6 +4926,30 @@ function MobileEmployeeHeader({
   onToggleTheme: () => void;
   onSignOut: () => void;
 }) {
+  const accountMenuRef = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      const menu = accountMenuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      const menu = accountMenuRef.current;
+      if (event.key === "Escape" && menu?.open) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("click", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("click", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
   const initials = employee.name
     .split(/\s+/)
     .filter(Boolean)
@@ -4931,7 +4958,7 @@ function MobileEmployeeHeader({
     .join("");
 
   return (
-    <header className="no-print sticky top-0 z-50 border-b border-line bg-white/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur md:hidden">
+    <header className="no-print sticky top-0 z-50 border-b border-line bg-surface/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur md:hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -4940,9 +4967,9 @@ function MobileEmployeeHeader({
           </div>
           <p className="mt-0.5 truncate text-xs font-semibold text-ink/55">{period.name}</p>
         </div>
-        <details className="group relative shrink-0">
+        <details ref={accountMenuRef} className="group relative shrink-0">
           <summary
-            className="grid size-11 cursor-pointer list-none place-items-center rounded-full bg-mall text-sm font-black text-white shadow-sm marker:hidden"
+            className="grid size-11 cursor-pointer list-none place-items-center rounded-full bg-brand text-sm font-black text-white shadow-sm marker:hidden"
             aria-label="Open account menu"
           >
             {initials || "ME"}
@@ -4955,15 +4982,15 @@ function MobileEmployeeHeader({
             <div className="grid gap-1 p-2">
               <button
                 className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold hover:bg-paper"
-                onClick={onToggleTheme}
+                onClick={() => { onToggleTheme(); if (accountMenuRef.current) accountMenuRef.current.open = false; }}
                 type="button"
               >
                 {currentTheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
                 {currentTheme === "dark" ? "Use light mode" : "Use dark mode"}
               </button>
               <button
-                className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold text-red-600 hover:bg-red-500/10"
-                onClick={onSignOut}
+                className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold text-danger hover:bg-red-500/10"
+                onClick={() => { if (accountMenuRef.current) accountMenuRef.current.open = false; onSignOut(); }}
                 type="button"
               >
                 <LogOut size={18} />
@@ -5015,11 +5042,11 @@ function MobileEmployeeDashboard({
 
   return (
     <div className="grid gap-4 md:hidden">
-      <section className="overflow-hidden rounded-2xl bg-mall p-5 text-white shadow-panel">
+      <section className="employee-hero overflow-hidden rounded-2xl p-5 text-white shadow-panel">
         <div className="text-xs font-black uppercase tracking-[0.18em] text-white/65">Employee schedule</div>
         <h1 className="mt-2 text-3xl font-black tracking-[-0.04em]">Hi, {firstName}</h1>
         <p className="mt-1 text-sm text-white/70">Here is what is coming up for your current schedule.</p>
-        <div className="mt-5 rounded-xl bg-white/12 p-4 ring-1 ring-white/15">
+        <div className="mt-5 rounded-xl bg-white/[0.06] p-4 ring-1 ring-white/15">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-black uppercase tracking-[0.14em] text-white/65">Next shift</span>
             {nextShift ? <span className="text-xs font-bold text-white/75">{shiftDurationHours(nextShift).toFixed(1)} hours</span> : null}
@@ -5032,7 +5059,7 @@ function MobileEmployeeDashboard({
               </div>
             </>
           ) : (
-            <div className="mt-2 text-base font-bold text-white/80">No assigned shifts yet</div>
+            <div className="mt-2 text-base font-bold text-white/80">No upcoming shifts</div>
           )}
         </div>
       </section>
@@ -5045,7 +5072,7 @@ function MobileEmployeeDashboard({
         onClick={onOpenAvailability}
         type="button"
       >
-        <span className={cx("grid size-11 shrink-0 place-items-center rounded-xl", needsAvailability ? "bg-warn text-white" : "bg-approve text-white")}>
+        <span className={cx("grid size-11 shrink-0 place-items-center rounded-xl", needsAvailability ? "bg-warn-fill text-white" : "bg-approve-fill text-white")}>
           {needsAvailability ? <AlertTriangle size={21} /> : <Check size={21} />}
         </span>
         <span className="min-w-0 flex-1">
@@ -5068,7 +5095,7 @@ function MobileEmployeeDashboard({
           </button>
         </div>
         <div className="mt-4">
-          <MobileShiftCards shifts={shifts.slice(0, 2)} coverageRequests={coverageRequests} onRequestCoverage={onRequestCoverage} compact />
+          <MobileShiftCards emptyMessage="No upcoming shifts." shifts={shifts.slice(0, 2)} coverageRequests={coverageRequests} onRequestCoverage={onRequestCoverage} compact />
         </div>
       </section>
 
@@ -5088,12 +5115,25 @@ function MobileEmployeeDashboard({
   );
 }
 
+function ShiftTimeBadge({ status }: { status: ReturnType<typeof shiftTimeStatus> }) {
+  return (
+    <span className={cx("inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-bold",
+      status === "past" ? "border-line bg-paper text-ink/60" : status === "in_progress" ? "border-approve/30 bg-approve/10 text-approve" : "border-mall/25 bg-mall/10 text-mall")}
+    >
+      {status === "past" ? <Check size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+      {status === "past" ? "Past shift" : status === "in_progress" ? "In progress" : "Upcoming"}
+    </span>
+  );
+}
+
 function MobileEmployeeShifts({
   shifts,
+  localMinute,
   coverageRequests,
   onRequestCoverage
 }: {
   shifts: Shift[];
+  localMinute: string;
   coverageRequests: CoverageRequest[];
   onRequestCoverage: (shiftId: string) => void;
 }) {
@@ -5105,7 +5145,7 @@ function MobileEmployeeShifts({
         title="My shifts"
         detail={`${shifts.length} shift${shifts.length === 1 ? "" : "s"} · ${totalHours.toFixed(1)} scheduled hours`}
       />
-      <MobileShiftCards shifts={shifts} coverageRequests={coverageRequests} onRequestCoverage={onRequestCoverage} />
+      <MobileShiftCards localMinute={localMinute} shifts={shifts} coverageRequests={coverageRequests} onRequestCoverage={onRequestCoverage} />
     </div>
   );
 }
@@ -5114,20 +5154,25 @@ function MobileShiftCards({
   shifts,
   coverageRequests,
   onRequestCoverage,
-  compact = false
+  compact = false,
+  localMinute,
+  emptyMessage = "No assigned shifts for this period."
 }: {
   shifts: Shift[];
   coverageRequests: CoverageRequest[];
   onRequestCoverage: (shiftId: string) => void;
   compact?: boolean;
+  localMinute?: string;
+  emptyMessage?: string;
 }) {
   if (shifts.length === 0) {
-    return <div className="rounded-xl border border-dashed border-line bg-paper p-5 text-center text-sm font-semibold text-ink/55">No assigned shifts for this period.</div>;
+    return <div className="rounded-xl border border-dashed border-line bg-paper p-5 text-center text-sm font-semibold text-ink/55">{emptyMessage}</div>;
   }
 
   return (
     <div className="grid gap-3">
       {shifts.map((shift) => {
+        const status = localMinute ? shiftTimeStatus(shift, localMinute) : "upcoming";
         const coverageRequest = pendingCoverageForShift(coverageRequests, shift.id);
         const requestPending = coverageRequest?.status === "open" || coverageRequest?.status === "offered";
         const requestLabel =
@@ -5142,7 +5187,7 @@ function MobileShiftCards({
                   : "Request coverage";
 
         return (
-          <article key={shift.id} className="rounded-2xl border border-line bg-white p-4 shadow-sm">
+          <article key={shift.id} className={cx("rounded-2xl border border-line p-4 shadow-sm", status === "past" ? "bg-paper" : "bg-white")}>
             <div className="flex items-start gap-4">
               <div className="grid size-14 shrink-0 place-items-center rounded-xl bg-mall/10 text-center text-mall">
                 <div>
@@ -5160,7 +5205,8 @@ function MobileShiftCards({
                 </div>
               </div>
             </div>
-            {!compact && (
+            {!compact && <div className="mt-3"><ShiftTimeBadge status={status} /></div>}
+            {!compact && status !== "past" && (
               <Button
                 variant={requestPending || coverageRequest?.status === "rejected" ? "ghost" : "secondary"}
                 className={cx("mt-4 min-h-11 w-full rounded-xl", requestPending && "bg-paper text-ink/55")}
@@ -5414,7 +5460,7 @@ function ScheduleGrid({
               <button
                 className={cx(
                   "rounded-md border px-3 py-2 text-left text-sm font-bold transition hover:border-mall",
-                  !selectedShift.employeeId && !selectedShift.externalAssigneeName ? "border-mall bg-mall text-white" : "border-line bg-white text-ink"
+                  !selectedShift.employeeId && !selectedShift.externalAssigneeName ? "border-brand bg-brand text-white" : "border-line bg-white text-ink"
                 )}
                 onClick={() => onUpdateShift(selectedShift.id, { employeeId: "" })}
                 type="button"
@@ -5465,7 +5511,7 @@ function ScheduleGrid({
 
       <div className="-mx-2 overflow-x-auto px-2 pb-2">
         <div className="min-w-[920px] overflow-hidden rounded-lg border border-line bg-white">
-          <div className="grid grid-cols-7 border-b border-line bg-mall text-white">
+          <div className="grid grid-cols-7 border-b border-line bg-brand text-white">
             {weekDayLabels.map((label) => (
               <div key={label} className="px-3 py-2 text-xs font-black uppercase tracking-normal">
                 {label}
@@ -5623,19 +5669,24 @@ function AvailabilityEntryCard({
 function ShiftList({
   shifts,
   coverageRequests = [],
-  onRequestCoverage
+  onRequestCoverage,
+  localMinute,
+  emptyMessage = "No assigned shifts for this period."
 }: {
   shifts: Shift[];
+  localMinute: string;
+  emptyMessage?: string;
   coverageRequests?: CoverageRequest[];
   onRequestCoverage: (shiftId: string) => void;
 }) {
   if (shifts.length === 0) {
-    return <div className="rounded-lg border border-dashed border-line p-6 text-sm text-ink/60">No assigned shifts for this period.</div>;
+    return <div className="rounded-lg border border-dashed border-line p-6 text-sm text-ink/60">{emptyMessage}</div>;
   }
 
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {shifts.map((shift) => {
+        const status = shiftTimeStatus(shift, localMinute);
         const coverageRequest = pendingCoverageForShift(coverageRequests, shift.id);
         const requestPending = coverageRequest?.status === "open" || coverageRequest?.status === "offered";
         const requestLabel =
@@ -5650,7 +5701,7 @@ function ShiftList({
                   : "Request coverage";
 
         return (
-          <div key={shift.id} className="rounded-lg border border-line p-4">
+          <div key={shift.id} className={cx("rounded-lg border border-line p-4", status === "past" && "bg-paper")}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="font-black">{getDayName(shift.date)}</div>
@@ -5660,7 +5711,8 @@ function ShiftList({
               </div>
               <Badge tone={requestPending ? "warn" : "neutral"}>{requestPending ? "Coverage open" : `${shiftDurationHours(shift).toFixed(1)}h`}</Badge>
             </div>
-            <Button
+            <div className="mt-3"><ShiftTimeBadge status={status} /></div>
+            {status !== "past" && <Button
               variant={requestPending || coverageRequest?.status === "rejected" ? "ghost" : "secondary"}
               className={cx("mt-3 w-full", requestPending && "bg-paper text-ink/55")}
               onClick={() => onRequestCoverage(shift.id)}
@@ -5668,7 +5720,7 @@ function ShiftList({
             >
               <Mail size={16} />
               {requestLabel}
-            </Button>
+            </Button>}
           </div>
         );
       })}

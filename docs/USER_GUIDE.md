@@ -249,6 +249,10 @@ Publication sends one consolidated email per active member containing that perso
 4. Confirm dates, times, names, and the employee's own shifts.
 5. On a phone, confirm the same information is readable without clipped names.
 
+The employee dashboard lists only shifts that have not started, using the store’s Edmonton date and time. `My shifts` retains the period’s shifts and labels them **Upcoming**, **In progress**, or **Past shift**. These labels describe scheduled times; worked-hours corrections remain in Reports. Past shifts no longer offer a new coverage request.
+
+On a phone, the profile menu closes when you click or tap outside it, navigate away, press Escape, or choose an action. Theme preference remains personal. Dark mode uses slate surfaces, silver text, and muted store-blue accents.
+
 Only a published period should be treated as the official schedule.
 
 ## Preparing the next schedule

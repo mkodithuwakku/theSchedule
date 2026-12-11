@@ -1,5 +1,6 @@
 import type { SchedulePeriod, Shift } from "@/lib/demo-data";
 import { availabilityReminderEmail, schedulePublishedEmail } from "@/lib/email-templates";
+import { storeTimeZoneForDate } from "@/lib/store-time";
 import type { StoredTestState } from "@/lib/test-state-shared";
 
 export const AVAILABILITY_REMINDER_DAYS_BEFORE_RELEASE = 3;
@@ -72,7 +73,7 @@ export function addIsoDays(value: string, days: number) {
 
 export function dateInTimeZone(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+    timeZone: storeTimeZoneForDate(date, timeZone),
     year: "numeric",
     month: "2-digit",
     day: "2-digit"
